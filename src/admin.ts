@@ -7,9 +7,10 @@ const adminRouter = express.Router();
 adminRouter.get("/", adminController.getLogin);
 adminRouter.post("/login", adminController.postLogin);
 adminRouter
-  .get("/signup", adminController.getSignup)
+  .get("/signup", adminController.allowSignup, adminController.getSignup)
   .post(
     "/signup",
+    adminController.allowSignup,
     makeUploader("members").single("memberImage"),
     adminController.postSignup,
   );
@@ -22,7 +23,7 @@ adminRouter.get(
   adminController.verifyAdmin,
   adminController.getUsers,
 );
-adminRouter.get(
+adminRouter.post(
   "/user/update/:id/:status",
   adminController.verifyAdmin,
   adminController.updateUser,

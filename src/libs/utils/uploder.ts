@@ -1,7 +1,6 @@
-import path from "path";
 import fs from "fs";
 import multer from "multer";
-const { v4 } = require("uuid");
+import { randomUUID } from "crypto";
 
 function getTargetImageStroage(address: any) {
   return multer.diskStorage({
@@ -13,9 +12,8 @@ function getTargetImageStroage(address: any) {
       cb(null, dir);
     },
     filename: function (req, file, cb) {
-      console.log(file);
-      const extension = path.parse(file.originalname).ext;
-      const random_name = v4() + extension;
+      const extension: Record<string, string> = { "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif" };
+      const random_name = randomUUID() + extension[file.mimetype];
       cb(null, random_name);
     },
   });
@@ -38,7 +36,7 @@ const makeUploader = (address: string) => {
       if (allowedMimeTypes.includes(file.mimetype)) {
         cb(null, true);
       } else {
-        cb(new Error("Only image files (jpg, jpeg, png, webp, gif) are allowed!"));
+        cb(new multer.MulterError("LIMIT_UNEXPECTED_FILE", file.fieldname));
       }
     },
   });

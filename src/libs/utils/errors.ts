@@ -10,7 +10,7 @@ export enum HttpCode {
 }
 
 export enum Message {
-  SOMETHING_VENT_WRONG = "Something vent wrong!",
+  SOMETHING_VENT_WRONG = "Something went wrong. Please try again.",
   NO_DATA_FOUND = "No data is found!",
   CREATED_FAILED = "Create is faile!",
   UPDATE_FAILED = "Update is failed1",
@@ -21,7 +21,8 @@ export enum Message {
   WRONG_PASSWORD = "Wrong password, pleasse try again1",
   NOT_AUTHENTICATED = "You are not authenticated, Please login first",
   TOKEN_CERATION_FAILED = "Token creation failed!",
-  WRONG_INPUT = "WRONG_INPUT",
+  WRONG_INPUT = "Please check the supplied information.",
+  INSUFFICIENT_STOCK = "One or more books are unavailable in the requested quantity.",
 }
 
 class Errors extends Error {

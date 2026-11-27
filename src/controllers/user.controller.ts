@@ -1,114 +1,57 @@
 import { T } from "../libs/types/common";
 import { NextFunction, Request, Response } from "express";
-import {
-  ExtendedRequest,
-  MemberInput,
-  MemberLoginInput,
-  MemberUpdateInput,
-} from "../libs/types/user.type";
+import { ExtendedRequest } from "../libs/types/user.type";
 import UserService from "../models/user.service";
 import Errors, { HttpCode, Message } from "../libs/utils/errors";
 import AuthService from "../models/auth.service";
-import { AUTH_TIMER } from "../libs/utils/config";
-import ProductService from "../models/product.service";
-const userService = new UserService();
-const authService = new AuthService();
-const productService = new ProductService();
-const userController: T = {};
+import { authCookieOptions } from "../libs/utils/security";
 
-userController.postSignup = async (req: Request, res: Response) => {
+const users = new UserService();
+const auth = new AuthService();
+const controller: T = {};
+function fail(res: Response, error: unknown) {
+  const failure = error instanceof Errors ? error : Errors.standart;
+  res.status(failure.code).json({ code: failure.code, message: failure.message });
+}
+controller.postSignup = async (req: Request, res: Response) => {
   try {
-    console.log("postSignup");
-    const input: MemberInput = req.body;
-    input.memberImage = req.file?.path as string;
-    const result = await userService.Signup(input);
-    console.log(result);
-    const token = await authService.createToken(result);
-    res.cookie("accesToken", token, {
-      maxAge: AUTH_TIMER * 6000 * 1000,
-      httpOnly: false,
-    });
-    res.status(HttpCode.CREATED).json({ member: result, accesToken: token });
-  } catch (err) {
-    console.log("Error getTopUsers:", err);
-    if (err instanceof Errors) res.status(err.code).json(err);
-    else res.status(Errors.standart.code).json(Errors.standart);
-  }
+    const member = await users.Signup({ ...req.body, memberImage: req.file?.path });
+    res.cookie("accesToken", await auth.createToken(member), authCookieOptions());
+    res.status(HttpCode.CREATED).json({ member });
+  } catch (error) { fail(res, error); }
 };
-userController.postLogin = async (req: Request, res: Response) => {
+controller.postLogin = async (req: Request, res: Response) => {
   try {
-    console.log("postLogin");
-    const input: MemberLoginInput = req.body;
-    const result = await userService.Login(input);
-    const token = await authService.createToken(result);
-    res.cookie("accesToken", token, {
-      maxAge: AUTH_TIMER * 6000 * 1000,
-      httpOnly: false,
-    });
-
-    res.status(HttpCode.OK).json({ member: result, accesToken: token });
-  } catch (err) {
-    console.log("Error getTopUsers:", err);
-    if (err instanceof Errors) res.status(err.code).json(err);
-    else res.status(Errors.standart.code).json(Errors.standart);
-  }
+    const member = await users.Login(req.body);
+    res.cookie("accesToken", await auth.createToken(member), authCookieOptions());
+    res.json({ member });
+  } catch (error) { fail(res, error); }
 };
-userController.logout = (req: ExtendedRequest, res: Response) => {
-  try {
-    console.log("logout");
-    res.cookie("accesToken", null, { maxAge: 0, httpOnly: true });
-    res.status(HttpCode.OK).json({ logout: true });
-  } catch (err) {
-    console.log("Error logut:", err);
-    if (err instanceof Errors) res.status(err.code).json(err);
-    else res.status(Errors.standart.code).json(Errors.standart);
-  }
+controller.logout = (_req: Request, res: Response) => {
+  const { maxAge, ...options } = authCookieOptions();
+  res.clearCookie("accesToken", options).json({ logout: true });
 };
-userController.updateMember = async (req: ExtendedRequest, res: Response) => {
+controller.getMe = (req: ExtendedRequest, res: Response) => { res.json({ member: req.user }); };
+controller.updateMember = async (req: ExtendedRequest, res: Response) => {
   try {
-    console.log("updateMember");
-    const input: MemberUpdateInput = req.body;
+    const input = { ...req.body };
+    delete input.memberImage;
     if (req.file) input.memberImage = req.file.path;
-    const result = await userService.updateMember(req.user, input);
-    res.status(HttpCode.OK).json(result);
-  } catch (err) {
-    console.log("Error updateMember:", err);
-    if (err instanceof Errors) res.status(err.code).json(err);
-    else res.status(Errors.standart.code).json(Errors.standart);
-  }
+    res.json(await users.updateMember(req.user, input));
+  } catch (error) { fail(res, error); }
 };
-
-userController.verifyAuth = async (
-  req: ExtendedRequest,
-  res: Response,
-  next: NextFunction,
-) => {
+controller.verifyAuth = async (req: ExtendedRequest, res: Response, next: NextFunction) => {
   try {
-    const token = req.cookies["accesToken"];
-    if (token) req.user = await authService.checkAuth(token);
-
-    if (!token)
-      throw new Errors(HttpCode.UNAUTHORIZED, Message.NOT_AUTHENTICATED);
-
+    const token = req.cookies.accesToken;
+    if (typeof token !== "string") throw new Errors(HttpCode.UNAUTHORIZED, Message.NOT_AUTHENTICATED);
+    req.user = await auth.checkAuth(token);
     next();
-  } catch (err) {
-    console.log("Error verifyAuth:", err);
-    if (err instanceof Errors) res.status(err.code).json(err);
-    else res.status(Errors.standart.code).json(Errors.standart);
-  }
+  } catch (error) { fail(res, error); }
 };
-userController.retrieveAuth = async (
-  req: ExtendedRequest,
-  res: Response,
-  next: NextFunction,
-) => {
+controller.retrieveAuth = async (req: ExtendedRequest, _res: Response, next: NextFunction) => {
   try {
-    const token = req.cookies["accesToken"];
-    if (token) req.user = await authService.checkAuth(token);
-    next();
-  } catch (err) {
-    console.log("Error verifyAuth:", err);
-    next();
-  }
+    if (typeof req.cookies.accesToken === "string") req.user = await auth.checkAuth(req.cookies.accesToken);
+  } catch { /* Public details remain accessible with an expired cookie. */ }
+  next();
 };
-export default userController;
+export default controller;

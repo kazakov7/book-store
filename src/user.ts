@@ -12,11 +12,12 @@ userRouter.post(
   userController.postSignup,
 );
 userRouter.post("/login", userController.postLogin);
-userRouter.post("/logout", userController.verifyAuth, userController.logout);
+userRouter.post("/logout", userController.logout);
+userRouter.get("/me", userController.verifyAuth, userController.getMe);
 userRouter.post(
   "/update",
-  makeUploader("members").single("memberImage"),
   userController.verifyAuth,
+  makeUploader("members").single("memberImage"),
   userController.updateMember,
 );
 //BOOKS

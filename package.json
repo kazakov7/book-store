@@ -1,6 +1,7 @@
 {
   "name": "ELIF BOOK store",
   "version": "1.0.0",
+  "engines": { "node": ">=24" },
   "description": "book store modification",
   "main": "server.ts",
   "scripts": {
@@ -8,17 +9,14 @@
     "build": "tsc && node extra.js",
     "start": "node dist/server.js",
     "start:prod": "node dist/server.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm run build && node --test --test-timeout=180000 test/*.test.cjs"
   },
   "author": "KEVIN",
   "license": "ISC",
   "dependencies": {
-    "@types/connect-mongodb-session": "^2.4.8",
     "animejs": "^4.5.0",
-    "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
     "connect-mongo": "^6.0.0",
-    "connect-mongodb-session": "^3.1.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
@@ -31,11 +29,9 @@
     "method-override": "^3.0.0",
     "mongoose": "^9.7.2",
     "morgan": "^1.11.0",
-    "multer": "^1.4.5-lts.1",
-    "uuid": "^14.0.1"
+    "multer": "^2.5.0"
   },
   "devDependencies": {
-    "@types/bcryptjs": "^3.0.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
     "@types/ejs": "^3.1.5",
@@ -44,6 +40,8 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.1.0",
     "@types/node": "^26.0.0",
+    "mongodb-memory-server": "^11.4.0",
+    "supertest": "^7.3.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^6.0.3"
   }

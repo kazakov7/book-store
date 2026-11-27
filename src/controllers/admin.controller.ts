@@ -5,9 +5,11 @@ import {
   ExtendedRequest,
   MemberInput,
   MemberLoginInput,
+  Member,
 } from "../libs/types/user.type";
 import UserService from "../models/user.service";
-import { memberType } from "../libs/enums/member.enum";
+import { memberStatus, memberType } from "../libs/enums/member.enum";
+import userModel from "../schema/user.models";
 import Errors, { HttpCode, Message } from "../libs/utils/errors";
 import ProductService from "../models/product.service";
 import { BookInput, BookUpdateInput } from "../libs/types/product.type";
@@ -18,6 +20,24 @@ const productService = new ProductService();
 const authService = new AuthService();
 
 const adminController: T = {};
+
+function startSession(req: Request, res: Response, user: Member) {
+  req.session.regenerate(error => {
+    if (error) { res.status(500).send("Unable to sign in"); return; }
+    req.session.user = user;
+    req.session.save(saveError => {
+      if (saveError) { res.status(500).send("Unable to sign in"); return; }
+      res.redirect(303, "/admin/home");
+    });
+  });
+}
+adminController.allowSignup = async (_req: Request, res: Response, next: NextFunction) => {
+  if (process.env.ADMIN_SIGNUP_ENABLED !== "true" || await userModel.exists({ memberType: memberType.ADMIN })) {
+    res.status(403).send("Admin registration is disabled");
+    return;
+  }
+  next();
+};
 //≈≈≈≈≈≈≈≈≈≈≈≈≈Home page≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈
 adminController.getHome = async (req: Request, res: Response) => {
   try {
@@ -57,10 +77,7 @@ adminController.postSignup = async (req: AdminRequest, res: Response) => {
     newUser.memberType = memberType.ADMIN;
 
     const user = await userService.postSignup(newUser);
-    req.session.user = user;
-    req.session.save(() => {
-      res.send(`<script>window.location.replace('/admin/home')</script>`);
-    });
+    startSession(req, res, user);
   } catch (err) {
     console.log("error postSignup", err);
     res.send(
@@ -83,10 +100,7 @@ adminController.postLogin = async (req: Request, res: Response) => {
     console.log("postLogin");
     const input: MemberLoginInput = req.body;
     const user = await userService.postLogin(input);
-    req.session.user = user;
-    req.session.save(() => {
-      res.send(`<script>window.location.replace('/admin/home')</script>`);
-    });
+    startSession(req, res, user);
   } catch (err) {
     console.log("error getHome", err);
     res.send(
@@ -193,19 +207,21 @@ adminController.updateBook = async (req: AdminRequest, res: Response) => {
     res.json({ error: err });
   }
 };
-adminController.verifyAdmin = (
+adminController.verifyAdmin = async (
   req: AdminRequest,
   res: Response,
   next: NextFunction,
 ) => {
-  if (req.session?.user?.memberType == memberType.ADMIN) {
-    req.user = req.session.user;
+  try {
+    if (!req.session?.user?._id) throw new Error("Missing session");
+    const user = await userService.getUserInfo(String(req.session.user._id));
+    if (user.memberType !== memberType.ADMIN || user.memberStatus !== memberStatus.ACTIVE) throw new Error("Inactive admin");
+    req.user = user;
+    res.locals.user = user;
     next();
-  } else {
-    const message = Message.NOT_AUTHENTICATED;
-    res.send(
-      `<script>alert("${message}"); window.location.replace('/admin/');</script>`,
-    );
+  } catch {
+    req.session.destroy(() => {});
+    res.redirect("/admin/");
   }
 };
 

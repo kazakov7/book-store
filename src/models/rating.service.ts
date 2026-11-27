@@ -26,7 +26,7 @@ class RatingService {
     return await this.ratingModel.findByIdAndUpdate(
       id,
       { rating },
-      { new: true },
+      { new: true, runValidators: true },
     );
   }
 

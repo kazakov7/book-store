@@ -1,20 +1,6 @@
-#!bin/bash
-
-#production
-git reset --hard
-git checkout master
-git pull origin master
-
-
-npm i
+#!/usr/bin/env bash
+set -euo pipefail
+git pull --ff-only origin master
+npm ci --include=dev
 npm run build
-pm2 start process.config.js --env production
-
-#developent
-# git reset --hard
-# git checkout develop
-# git pull origin develop
-
-# npm i
-# npm run build
-# pm2 start process.config.js --env development
+pm2 startOrReload process.config.js --env production

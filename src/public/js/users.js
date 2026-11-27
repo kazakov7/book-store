@@ -17,7 +17,7 @@ $(".status_select").on("change", function () {
 
   $.ajax({
     url: `/admin/user/update/${memberId}/${newStatus}`,
-    method: "GET",
+    method: "POST",
     success: function (res) {
       alert("Status successfully updated!");
     },

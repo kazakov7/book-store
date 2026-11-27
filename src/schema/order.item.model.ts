@@ -6,6 +6,7 @@ const orderItemSchema = new Schema(
       type: Number,
       required: true,
       min: 1,
+      validate: Number.isSafeInteger,
     },
 
     itemPrice: {

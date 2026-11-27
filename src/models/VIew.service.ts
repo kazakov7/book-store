@@ -12,6 +12,7 @@ class ViewService {
     return (await this.viewModel.findOne({
       memberId: input.memberId,
       viewRefId: input.viewRefId,
+      viewGroup: input.viewGroup,
     })) as unknown as View;
   }
 
@@ -20,7 +21,7 @@ class ViewService {
       return (await this.viewModel.create(input)) as unknown as View;
     } catch (err) {
       console.log("Error on insertMemberView", err);
-      throw new Errors(HttpCode.OK, Message.CREATED_FAILED);
+      throw new Errors(HttpCode.INTERNAL_SERVER_ERROR, Message.CREATED_FAILED);
     }
   }
 }

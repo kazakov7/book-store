@@ -3,6 +3,7 @@ import { OrderStatus, PaymentStatus } from "../enums/order.enums";
 import { Book } from "./product.type";
 
 export interface CreateOrderInput {
+  requestId?: string;
   deliveryAddress: string;
   phoneNumber: string;
   items: OrderItemInput[];
@@ -37,10 +38,10 @@ export interface OrderInquiry {
 }
 export interface OrderItemInput {
   itemQuantity: number;
-  itemPrice: number;
-  productId: Types.ObjectId;
+  itemPrice?: number;
+  productId: Types.ObjectId | string;
   orderId?: Types.ObjectId;
-  deliveryAddress: string;
+  deliveryAddress?: string;
 }
 export interface OrderUpdateInput {
   orderId: string;

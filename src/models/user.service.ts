@@ -1,207 +1,99 @@
+import bcrypt from "bcryptjs";
 import { memberStatus, memberType } from "../libs/enums/member.enum";
-
-import {
-  Member,
-  MemberInput,
-  MemberLoginInput,
-  MemberUpdateInput,
-} from "../libs/types/user.type";
-import { strToObjectId } from "../libs/utils/config";
+import { Member, MemberInput, MemberLoginInput, MemberUpdateInput } from "../libs/types/user.type";
 import Errors, { HttpCode, Message } from "../libs/utils/errors";
-import userModels from "../schema/user.models";
-import jwt from "jsonwebtoken";
-const bcrypt = require("bcrypt");
+import { invalidInput, objectId, password, record, text } from "../libs/utils/validation";
+import userModel from "../schema/user.models";
 
 class UserService {
-  private readonly userModel;
-  constructor() {
-    this.userModel = userModels;
-  }
-
-  //≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈SPA≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
-  //≈≈≈≈≈≈≈≈≈≈≈USER SIGN UP LOGIC≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
-  public async Signup(input: MemberInput): Promise<Member> {
-    const existingUser = await userModels.findOne({
-      $or: [
-        { memberPhone: input.memberPhone },
-        { memberNick: input.memberNick },
-      ],
-    });
-
-    if (existingUser) {
-      throw new Errors(HttpCode.BAD_REQUEST, Message.USED_NICK_PHONE_EMAIL);
-    }
-
-    const salt = await bcrypt.genSalt();
-    input.memberPassword = await bcrypt.hash(input.memberPassword, salt);
-    input.memberType = memberType.USER;
-    input.memberStatus = memberStatus.ACTIVE;
-
+  private async createMember(input: MemberInput, role: memberType): Promise<Member> {
+    const data = record(input);
+    const memberNick = text(data.memberNick, 40, 1);
+    const memberPhone = text(data.memberPhone, 30, 5);
+    const memberPassword = await bcrypt.hash(password(data.memberPassword), 12);
+    const exists = await userModel.exists({ $or: [{ memberNick }, { memberPhone }] });
+    if (exists) throw new Errors(HttpCode.BAD_REQUEST, Message.USED_NICK_PHONE_EMAIL);
     try {
-      const result = await this.userModel.create(input);
-      result.memberPassword = "";
-      return result.toJSON() as unknown as Member;
-    } catch (err) {
-      console.log("erorr", err);
-      throw new Errors(HttpCode.BAD_REQUEST, Message.CREATED_FAILED);
-    }
-  }
-  //≈≈≈≈≈≈≈≈≈≈≈USER LOGIN LOGIC≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
-  public async Login(input: MemberLoginInput): Promise<Member> {
-    const result = await this.userModel
-      .findOne(
-        {
-          memberNick: input.memberNick,
-          memberStatus: { $ne: memberStatus.DELETE },
-        },
-        {
-          memberNick: 1,
-          memberPassword: 1,
-          memberStatus: 1,
-        },
-      )
-      .exec();
-
-    if (!result) {
-      throw new Errors(HttpCode.BAD_REQUEST, Message.NO_MEMBER_FOUND);
-    }
-
-    if (result.memberStatus == memberStatus.BLOCK) {
-      throw new Errors(HttpCode.NOT_FOUND, Message.BLOCKED_USER);
-    }
-
-    const verify = await bcrypt.compare(
-      input.memberPassword,
-      result.memberPassword,
-    );
-    if (!verify) throw new Errors(HttpCode.NOT_FOUND, Message.WRONG_PASSWORD);
-
-    try {
-      const res = await this.userModel.findById(result._id).lean().exec();
-
-      return res as unknown as Member;
-    } catch (err) {
-      console.log("Error on mongoDB", err);
-      throw new Errors(HttpCode.NOT_FOUND, Message.NO_DATA_FOUND);
-    }
-  }
-
-  public async updateMember(
-    member: Member,
-    input: MemberUpdateInput,
-  ): Promise<Member> {
-    try {
-      const memberId = strToObjectId(member._id);
-      delete (input as any).memberType;
-      delete input.memberStatus;
-
-      if (input.memberPassword) {
-        const salt = await bcrypt.genSalt();
-        input.memberPassword = await bcrypt.hash(input.memberPassword, salt);
-      }
-
-      const result = await this.userModel
-        .findOneAndUpdate({ _id: memberId }, input, { returnDocument: "after" })
-        .exec();
-
-      if (!result)
-        throw new Errors(HttpCode.NOT_MODIFIED, Message.UPDATE_FAILED);
-
+      const member = await userModel.create({
+        memberNick, memberPhone, memberPassword, memberType: role, memberStatus: memberStatus.ACTIVE,
+        ...(typeof data.memberImage === "string" ? { memberImage: text(data.memberImage, 500) } : {}),
+      });
+      const result = member.toObject();
+      delete (result as { memberPassword?: string }).memberPassword;
       return result as unknown as Member;
-    } catch (err) {
-      console.log(err);
-      throw err;
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) throw new Errors(HttpCode.BAD_REQUEST, Message.USED_NICK_PHONE_EMAIL);
+      throw error;
+    }
+  }
+  public Signup(input: MemberInput): Promise<Member> { return this.createMember(input, memberType.USER); }
+
+  private async login(input: MemberLoginInput, adminOnly: boolean): Promise<Member> {
+    const data = record(input);
+    const memberNick = text(data.memberNick, 40, 1);
+    if (typeof data.memberPassword !== "string" || !data.memberPassword || Buffer.byteLength(data.memberPassword) > 72) invalidInput();
+    const member = await userModel.findOne({
+      memberNick, memberStatus: memberStatus.ACTIVE,
+      ...(adminOnly ? { memberType: memberType.ADMIN } : {}),
+    }).select("+memberPassword").exec();
+    if (!member || !(await bcrypt.compare(data.memberPassword, member.memberPassword))) {
+      throw new Errors(HttpCode.UNAUTHORIZED, Message.NO_MEMBER_FOUND);
+    }
+    const result = member.toObject();
+    delete (result as { memberPassword?: string }).memberPassword;
+    return result as unknown as Member;
+  }
+  public Login(input: MemberLoginInput): Promise<Member> { return this.login(input, false); }
+  public postLogin(input: MemberLoginInput): Promise<Member> { return this.login(input, true); }
+
+  public async updateMember(member: Member, input: MemberUpdateInput): Promise<Member> {
+    const data = record(input);
+    const update: Record<string, string> = {};
+    // Client operators and role/status fields must never reach MongoDB.
+    for (const [field, max, min] of [
+      ["memberNick", 40, 1], ["memberPhone", 30, 5], ["memberAddres", 500, 0],
+      ["memberDesc", 1000, 0], ["memberImage", 500, 0],
+    ] as const) {
+      if (Object.hasOwn(data, field)) update[field] = text(data[field], max, min);
+    }
+    if (Object.hasOwn(data, "memberPassword") && data.memberPassword !== "") {
+      update.memberPassword = await bcrypt.hash(password(data.memberPassword), 12);
+    }
+    if (!Object.keys(update).length) invalidInput();
+    try {
+      const result = await userModel.findOneAndUpdate(
+        { _id: objectId(member._id), memberStatus: memberStatus.ACTIVE },
+        { $set: update }, { returnDocument: "after", runValidators: true },
+      ).exec();
+      if (!result) throw new Errors(HttpCode.NOT_FOUND, Message.NO_MEMBER_FOUND);
+      return result as unknown as Member;
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) throw new Errors(HttpCode.BAD_REQUEST, Message.USED_NICK_PHONE_EMAIL);
+      throw error;
     }
   }
 
-  //≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈BSSR≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
-  //≈≈≈≈≈≈≈≈≈≈≈ ADMIN SIGN UP LOGIC≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
   public async postSignup(input: MemberInput): Promise<Member> {
-    const result = await this.userModel
-      .findOne({ memberType: memberType.ADMIN })
-      .exec();
-    if (result) throw new Errors(HttpCode.BAD_REQUEST, Message.CREATED_FAILED);
-
-    const salt = await bcrypt.genSalt();
-    input.memberPassword = await bcrypt.hash(input.memberPassword, salt);
-
-    try {
-      const res = await this.userModel.create(input);
-      res.memberPassword = "";
-      return res as unknown as Member;
-    } catch (err) {
-      console.log(err);
-      throw new Errors(HttpCode.BAD_REQUEST, Message.CREATED_FAILED);
+    if (process.env.ADMIN_SIGNUP_ENABLED !== "true" || await userModel.exists({ memberType: memberType.ADMIN })) {
+      throw new Errors(HttpCode.FORBIDDEN, Message.CREATED_FAILED);
     }
+    return this.createMember(input, memberType.ADMIN);
   }
-
-  //≈≈≈≈≈≈≈≈≈≈≈ ADMIN LOGIN LOGIC≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
-  public async postLogin(input: MemberLoginInput): Promise<Member> {
-    const result = await this.userModel
-      .findOne(
-        {
-          memberType: memberType.ADMIN,
-          memberNick: input.memberNick,
-        },
-        {
-          memberNick: 1,
-          memberPassword: 1,
-        },
-      )
-      .exec();
-
-    if (!result) {
-      throw new Errors(HttpCode.BAD_REQUEST, Message.NO_MEMBER_FOUND);
-    }
-
-    const isMatch = await bcrypt.compare(
-      input.memberPassword,
-      result.memberPassword,
-    );
-    if (!isMatch) {
-      throw new Errors(HttpCode.FORBIDDEN, Message.WRONG_PASSWORD);
-    }
-    try {
-      const res = await this.userModel.findById(result._id).exec();
-      return res as unknown as Member;
-    } catch (err) {
-      throw new Errors(HttpCode.NOT_FOUND, Message.NO_MEMBER_FOUND);
-    }
-  }
-
-  //≈≈≈≈≈≈≈≈≈≈≈ ADMIN GET USERS LOGIC≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
   public async getUsers(): Promise<Member[]> {
-    const result = await this.userModel
-      .find({
-        memberType: memberType.USER,
-      })
-      .exec();
-    if (!result) throw new Errors(HttpCode.NOT_FOUND, Message.NO_DATA_FOUND);
-
-    return result as unknown as Member[];
+    return await userModel.find({ memberType: memberType.USER }).lean().exec() as unknown as Member[];
   }
-  //≈≈≈≈≈≈≈≈≈≈≈ ADMIN GET USER INFO LOGIC≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
-  public async getUserInfo(input: string): Promise<Member> {
-    const memberId = strToObjectId(input);
-    const member = await this.userModel.findById({
-      _id: memberId,
-    });
-    if (!member) throw new Errors(HttpCode.NOT_FOUND, Message.NO_DATA_FOUND);
-
+  public async getUserInfo(id: string): Promise<Member> {
+    const member = await userModel.findById(objectId(id)).lean().exec();
+    if (!member) throw new Errors(HttpCode.NOT_FOUND, Message.NO_MEMBER_FOUND);
     return member as unknown as Member;
   }
-  //≈≈≈≈≈≈≈≈≈≈≈ADMIN UPDATE USER STATUS LOGIC≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈//
-  public async updateUser(id: string, input: string): Promise<Member> {
-    const memberId = strToObjectId(id);
-    const result = await this.userModel.findOneAndUpdate(
-      //@ts-ignore
-      { _id: memberId },
-      { $set: { memberStatus: input } },
-      { returnDocument: "after" },
-    );
-    if (!result)
-      throw new Errors(HttpCode.NOT_MODIFIED, Message.CREATED_FAILED);
-    console.log("1111", result);
+  public async updateUser(id: string, status: string): Promise<Member> {
+    if (!Object.values(memberStatus).includes(status as memberStatus)) invalidInput();
+    const result = await userModel.findOneAndUpdate(
+      { _id: objectId(id), memberType: memberType.USER }, { $set: { memberStatus: status } },
+      { returnDocument: "after", runValidators: true },
+    ).exec();
+    if (!result) throw new Errors(HttpCode.NOT_FOUND, Message.NO_MEMBER_FOUND);
     return result as unknown as Member;
   }
 }

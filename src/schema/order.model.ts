@@ -3,6 +3,8 @@ import { OrderStatus, PaymentStatus } from "../libs/enums/order.enums";
 
 const orderSchema = new Schema(
   {
+    requestId: { type: String },
+    requestFingerprint: { type: String, select: false },
     memberId: {
       //ok
       type: Schema.Types.ObjectId,
@@ -50,5 +52,9 @@ const orderSchema = new Schema(
     timestamps: true,
   },
 );
+
+orderSchema.index({ memberId: 1, requestId: 1 }, {
+  unique: true, partialFilterExpression: { requestId: { $type: "string" } },
+});
 
 export default mongoose.model("Order", orderSchema);
